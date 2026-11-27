@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF 翻译 · EduTrans</title>
+<link rel="stylesheet" href="pdf.css">
+</head>
+<body>
+<main>
+<header class="reader-header"><div><span class="eyebrow">EduTrans</span><h1>PDF 双栏对照</h1></div>
+  <span id="document-name" class="document-name"></span></header>
+<section class="controls" aria-label="文件与翻译设置">
+ <details id="settings" open>
+  <summary>文件、页范围与模型设置</summary>
+  <div class="line"><label for="file">PDF 文件</label><input id="file" type="file" accept="application/pdf,.pdf" aria-describedby="file-help"></div>
+  <button id="read-preview" hidden>读取当前 PDF 预览</button>
+  <p id="file-help" class="hint">支持有文字层的 PDF，最大 50 MB。扫描页会标出。开始翻译后会自动预译下一页；点击译文可核对完整原文与译文。</p>
+  <div class="line">
+    <label for="first">起始页</label><input id="first" type="number" min="1" value="1" disabled>
+    <label for="last">结束页</label><input id="last" type="number" min="1" value="1" disabled>
+    <button id="extract" disabled>提取文字</button>
+  </div>
+  <div class="line">
+    <label for="language">目标语言</label><select id="language">
+      <option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option>
+      <option value="ja">日本語</option><option value="ko">한국어</option><option value="fr">Français</option>
+      <option value="es">Español</option><option value="de">Deutsch</option>
+    </select>
+    <label for="parallel">并发</label><select id="parallel"><option>1</option><option>2</option><option>3</option><option selected>4</option></select>
+    <label for="pdf-engine">翻译服务</label><select id="pdf-engine"></select>
+    <span id="service" role="status">正在读取配置</span>
+    <button id="connect">刷新服务</button>
+  </div>
+ </details>
+  <div class="reader-actions">
+    <nav id="page-navigation" aria-label="对照页码" hidden>
+      <button id="prev-page" type="button" aria-label="上一页">上一页</button>
+      <label for="view-page">页码</label><input id="view-page" type="number" min="1" value="1">
+      <span id="page-total" aria-hidden="true"></span>
+      <button id="next-page" type="button" aria-label="下一页">下一页</button>
+      <button id="prepare-page" type="button">提取本页</button>
+    </nav>
+    <div class="line action-buttons">
+      <button id="translate" class="primary" disabled>开始翻译</button>
+      <button id="stop" disabled>停止后续请求</button>
+      <button id="print" disabled>打印 / 保存为 PDF</button>
+    </div>
+  </div>
+  <p id="status" role="status" aria-live="polite">请选择一个 PDF 文件。</p>
+  <p id="error" role="alert" hidden></p>
+  <progress id="progress" aria-label="翻译进度" value="0" max="1"></progress>
+</section>
+<section id="comparison" aria-label="左右双栏对照" hidden>
+  <section class="reader-pane" aria-labelledby="original-heading">
+    <h2 id="original-heading">原版 PDF</h2>
+    <div id="original-scroll" class="pane-scroll original-scroll" tabindex="0" aria-label="原版 PDF 阅读区">
+      <p id="original-note" role="status"></p>
+      <canvas id="original-page" role="img" aria-label="当前页的原版 PDF 画面" hidden></canvas>
+    </div>
+  </section>
+  <section class="reader-pane" aria-labelledby="translated-heading">
+    <h2 id="translated-heading">译文</h2>
+    <div id="compare-result" class="pane-scroll translated-scroll" tabindex="0" aria-label="当前页译文阅读区">
+      <div id="translated-sheet" hidden>
+        <canvas id="translated-art" aria-hidden="true" hidden></canvas>
+        <div id="translated-text"></div>
+        <p id="translated-empty" class="reader-empty" hidden></p>
+      </div>
+    </div>
+  </section>
+</section>
+<dialog id="block-detail" aria-labelledby="block-detail-heading">
+  <header>
+    <h2 id="block-detail-heading">本段中英对照</h2>
+    <form method="dialog"><button autofocus>关闭</button></form>
+  </header>
+  <div class="detail-columns">
+    <section><h3>原文</h3><p id="block-source" dir="auto"></p></section>
+    <section><h3>译文</h3><div id="block-translation" dir="auto"></div></section>
+  </div>
+</dialog>
+<article id="pages" aria-label="打印用双语结果"></article>
+</main>
+<script type="module" src="pdf.mjs"></script>
+</body>
+</html>

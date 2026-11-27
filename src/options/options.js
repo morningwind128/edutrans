@@ -303,9 +303,6 @@
     $('terms-text').value = (settings.terms || []).map(function (t) {
       return t.from + ' = ' + t.to;
     }).join('\n');
-    $('opt-ads').checked = !!(settings.filters && settings.filters.ads);
-    $('opt-adult').checked = settings.filters
-      ? settings.filters.adult !== false : true;
     renderVocab();
     $('btn-add-engine').addEventListener('click', function () {
       openForm(null);
@@ -318,7 +315,6 @@
       $('ef-apikey').value = '';
       $('ef-apikey').focus();
     });
-    window.addEventListener('hashchange', applyAutoCfg);
     $('ef-save').addEventListener('click', saveForm);
     $('ef-cancel').addEventListener('click', closeForm);
     $('ef-test').addEventListener('click', testForm);
@@ -347,63 +343,11 @@
   }
 
   function bindFiltersAutoSave() {
-    const saveFilters = async function () {
-      settings.filters = {
-        ads: $('opt-ads').checked,
-        adult: $('opt-adult').checked
-      };
-      await EduTransCommon.saveSettings(settings);
-      chrome.runtime.sendMessage({ type: 'APPLY_FILTERS' })
-        .catch(function () {});
-      flash(EduTransI18n.options.autoSaved);
-    };
-    $('opt-ads').addEventListener('change', saveFilters);
-    $('opt-adult').addEventListener('change', saveFilters);
     let tt = null;
     $('terms-text').addEventListener('input', function () {
       if (tt) clearTimeout(tt);
       tt = setTimeout(saveTermsNow, 700);
     });
-  }
-
-  async function applyAutoCfg() {
-    let payload = null;
-    const h = location.hash.match(/#autocfg=([A-Za-z0-9_-]+)/);
-    if (h) payload = h[1];
-    if (!payload) {
-      const q = location.search.match(/[?&]autocfg=([A-Za-z0-9_-]+)/);
-      if (q) payload = q[1];
-    }
-    if (!payload) return false;
-    try {
-      const raw = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-      const bytes = Uint8Array.from(raw, function (c) {
-        return c.charCodeAt(0);
-      });
-      const cfg = JSON.parse(new TextDecoder().decode(bytes));
-      const s = await EduTransCommon.getSettings();
-      Object.assign(s.engines, cfg.engines || {});
-      if (cfg.defaultEngineId && s.engines[cfg.defaultEngineId]) {
-        s.defaultEngineId = cfg.defaultEngineId;
-      }
-      if (cfg.targetLang) s.targetLang = cfg.targetLang;
-      if (cfg.mode) s.mode = cfg.mode;
-      if (cfg.filters) s.filters = cfg.filters;
-      await EduTransCommon.saveSettings(s);
-      settings = s;
-      renderEngines();
-      const def = s.engines[s.defaultEngineId] || {};
-      $('cfg-status').textContent =
-        EduTransI18n.options.cfgImported +
-        ' (默认: ' + (def.name || s.defaultEngineId) + ')';
-      history.replaceState(null, '',
-        location.pathname + location.search);
-      return true;
-    } catch (e) {
-      const msg = e && e.message ? e.message : String(e);
-      $('cfg-status').textContent = 'autocfg error: ' + msg;
-      return false;
-    }
   }
 
   function updateCfgStatus() {

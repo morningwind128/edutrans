@@ -119,6 +119,36 @@
   return observer;
 }
 
+  function registerParas() {
+    const paras = collectParas();
+    // Background tabs may not receive IntersectionObserver callbacks until
+    // activation. Prefetch a bounded set from the main article immediately.
+    if (document.hidden && S.hiddenPrefetched < 12) {
+      const main = findMainRoot();
+      const ordered = main ? [...paras.filter(el => main.contains(el)), ...paras.filter(el => !main.contains(el))] : paras;
+      for (const el of ordered) {
+        if (S.hiddenPrefetched >= 12) break;
+        if (el.hasAttribute('data-edutrans-id')) continue;
+        schedule(el); S.hiddenPrefetched++;
+      }
+    }
+    paras.forEach(el => { if (!el.hasAttribute('data-edutrans-id')) ensureObserver().observe(el); });
+  }
+
+  function matchPlacement(el, target) {
+    const cs = getComputedStyle(el);
+    const parent = getComputedStyle(el.parentElement);
+    if (parent.display === 'grid' || parent.display === 'inline-grid') {
+      target.style.gridColumnStart = cs.gridColumnStart;
+      target.style.gridColumnEnd = cs.gridColumnEnd;
+    }
+    target.style.marginInlineStart = cs.marginInlineStart;
+    target.style.marginInlineEnd = cs.marginInlineEnd;
+    target.style.maxWidth = cs.maxWidth;
+    target.style.minWidth = '0';
+    target.style.overflowWrap = 'anywhere';
+  }
+
   function inject(el, translation) {
     dropSkeleton(el);
     if (!el.isConnected || !translation) return;
@@ -134,6 +164,7 @@
       div.style.fontWeight = cs.fontWeight;
       div.style.textAlign = cs.textAlign;
       div.style.margin = '2px 0 10px';
+      matchPlacement(el, div);
     } catch (e) { /* fall back to stylesheet defaults */ }
     div.textContent = translation;
     const started = el.__etItem?.startedAt;
@@ -309,14 +340,17 @@
   try {
     const texts = batch.map(it => it.text);
     const item = batch[0];
-    item.partial = item.partial || { texts: [], models: [], el: item.el };
-    const response = await translateVia(texts, S.engineId || null, item.partial, (prefix, models) => {
+    const single = batch.length === 1;
+    if (single) item.partial = item.partial || { texts: [], models: [], el: item.el };
+    const progress = single ? (prefix, models) => {
       if (!live(runId) || !matchesItem(item)) return;
       inject(item.el, prefix);
       item.el.__etTarget.setAttribute('data-edutrans-partial', 'true');
       item.el.__etTarget.setAttribute('data-edutrans-models', models.join(', '));
       item.el.__etTarget.setAttribute('aria-busy', 'true');
-    });
+    } : null;
+    const priority = viewportRank(item.el) * 10 + 4 - (item.el.__etPrio || 1);
+    const response = await translateVia(texts, S.engineId || null, single ? item.partial : null, progress, priority);
     if (!live(runId)) return;
     batch.forEach((it, index) => {
       if (!matchesItem(it)) { if (!it.cancelled) S.stats.total--; return; }
@@ -364,13 +398,30 @@
   }
 }
 
+  function takeShortBatch(queue) {
+    const first = queue.shift(), batch = [first];
+    if (!first || first.partial || first.len > 220) return batch;
+    let chars = first.len, chunks = splitSentences(first.text, 280).length, last = first;
+    while (batch.length < 4) {
+      let next = last.el.nextElementSibling;
+      while (next && next.classList.contains('edutrans-ui')) next = next.nextElementSibling;
+      const index = queue.findIndex(it => it.el === next && !it.partial && it.len <= 220);
+      if (index < 0) break;
+      const candidate = queue[index], count = splitSentences(candidate.text, 280).length;
+      if (chars + candidate.len > 600 || chunks + count > 4) break;
+      queue.splice(index, 1); batch.push(candidate);
+      chars += candidate.len; chunks += count; last = candidate;
+    }
+    return batch;
+  }
+
   function pump() {
   if (!S.active) return;
   const runId = S.runId;
   if (S.queue.length && S.inflight < Math.max(1, Math.min(4, (S.settings.translationPipeline || {}).accountConcurrency || 2))) {
     S.queue.sort(byOrder);
-    // Complete and render one paragraph without waiting for unrelated paragraphs.
-    const batch = S.queue.splice(0, 1);
+    // Batch only adjacent short paragraphs; each remains a separate indexed item.
+    const batch = takeShortBatch(S.queue);
     S.inflight++;
     dispatchMain(batch, runId).finally(() => {
       if (!live(runId)) return;
@@ -419,7 +470,7 @@
       queued = false;
       if (!live(runId)) return;
       S.mainRoot = undefined;
-      collectParas().forEach(el => ensureObserver().observe(el));
+      registerParas();
     });
   });
   S.mo.observe(document.body, { childList: true, characterData: true, subtree: true });
@@ -431,6 +482,7 @@
   S.active = true;
   S.queue = []; S.lite = []; S.inflight = 0; S.liteInflight = 0;
   S.stats = { total: 0, done: 0, fail: 0 };
+  S.hiddenPrefetched = 0;
   try {
     const settings = await EduTransCommon.getSettings();
     if (!live(runId)) return;
@@ -438,7 +490,7 @@
     if (inBlacklist()) { stop(); toast(EduTransI18n.content.blacklist, true); return; }
     S.mode = S.settings.mode || 'bilingual';
     S.mainRoot = undefined;
-    collectParas().forEach(el => ensureObserver().observe(el));
+    registerParas();
     observeChanges(runId);
   } catch (error) {
     if (!live(runId)) return;
@@ -636,10 +688,10 @@
     renderResult(text, resp);
   }
 
-  chrome.runtime.onMessage.addListener(function (msg) {
+  chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'TOGGLE_PAGE') toggle();
-    if (msg.type === 'GET_STATE') return { active: S.active };
+    if (msg.type === 'GET_STATE') { sendResponse({ active: S.active }); return; }
     if (msg.type === 'MODE_CHANGED' && msg.mode) {
       S.mode = msg.mode;
       document.querySelectorAll('.edutrans-target').forEach(function (n) {
@@ -936,7 +988,8 @@
   });
   self.EduTransSplit = {
     splitSentences: splitSentences,
-    joinerFor: joinerFor
+    joinerFor: joinerFor,
+    takeShortBatch: takeShortBatch
   };
 
   function addSkeleton(el, len) {
@@ -945,6 +998,7 @@
     sk.className = 'edutrans-ui edutrans-skeleton';
     const lines = Math.max(1, Math.min(6, Math.ceil(len / 70)));
     sk.style.height = 'calc(' + lines + ' * 1.55em)';
+    try { matchPlacement(el, sk); } catch (_) { /* page removed while scheduling */ }
     el.insertAdjacentElement('afterend', sk);
     el.__etSk = sk;
   }
@@ -979,6 +1033,7 @@
       if (!matchesItem(it)) { if (!it.cancelled) S.stats.total--; return; }
       if (!it.el.__etSk || !it.el.__etSk.isConnected) {
         const sk = document.createElement('div'); sk.className = 'edutrans-ui edutrans-skeleton';
+        try { matchPlacement(it.el, sk); } catch (_) { /* page removed while scheduling */ }
         (it.el.__etTarget || it.el).insertAdjacentElement('afterend', sk); it.el.__etSk = sk;
       }
       const sk = it.el.__etSk;

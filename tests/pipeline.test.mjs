@@ -12,6 +12,12 @@ const engine={id:'fast',type:'openai',baseUrl:'https://mock.invalid/v4',model:'f
 const api=items=>({ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify(items)}}]})});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
+test('custom services reject insecure remote endpoints before sending credentials',async()=>{
+ let calls=0;const c=load(async()=>{calls++;return api(['完整译文。']);});
+ await assert.rejects(c.EduTransEngines.translateBatch({...engine,baseUrl:'http://example.test/v1'},['Some source text.'],chinese),/HTTPS/);
+ assert.equal(calls,0);
+});
+
 test('reported ordinary adverb is rejected; proper names, acronyms, URLs and model identifiers survive',()=>{
  const c=load(null,['quality']);
  assert.equal(c.EduTransQuality.inspect('Only to fail spectacularly at each objective.','但却在每个目标上都 spectacularly 失败了。',chinese).ok,false);
@@ -91,6 +97,19 @@ test('malformed batches get one corrective batch instead of a serial request per
  const out=await c.EduTransEngines.translateBatch(engine,Array.from({length:4},()=> 'The policy changed.'),chinese);
  assert.equal(n,2);assert.equal(out.length,4);
 });
+test('repeated malformed batch is split, preserving item order',async()=>{
+ const sizes=[];const c=load(async(url,opt)=>{
+  const source=JSON.parse(JSON.parse(opt.body).messages[1].content);sizes.push(source.length);
+  return api(source.length>1 ? ['合并了。'] : [source[0].includes('First')?'第一句。':'第二句。']);
+ });
+ const result=await c.EduTransEngines.translateBatch(engine,['First sentence.','Second sentence.'],chinese);
+ assert.deepEqual(Array.from(result),['第一句。','第二句。']);assert.deepEqual(sizes,[2,2,1,1]);
+});
+test('a malformed single item stops after its corrective attempt',async()=>{
+ let calls=0;const c=load(async()=>{calls++;return api([]);});
+ await assert.rejects(c.EduTransEngines.translateBatch(engine,['First sentence.'],chinese),/malformed/);
+ assert.equal(calls,2);
+});
 test('network failures are bounded once by the scheduler rather than multiplied per sentence',async()=>{
  let n=0;const c=load(async()=>{n++;return {ok:false,status:503,json:async()=>({})};});
  await assert.rejects(c.EduTransEngines.translateBatch(engine,['First sentence.','Second sentence.','Third sentence.'],chinese),/503/);
@@ -101,6 +120,27 @@ test('GLM translation requests disable hybrid thinking without changing generic 
  await c.EduTransEngines.translateBatch({...engine,model:'glm-4.5-flash'},['Ordinary text.'],chinese);
  await c.EduTransEngines.translateBatch(engine,['Ordinary text.'],chinese);
  assert.equal(bodies[0].thinking.type,'disabled');assert.equal(bodies[1].thinking,undefined);
+});
+test('GLM 5.3 and Flash use low thinking and retain numbered JSON translations', async () => {
+  const requests = [];
+  const c = load(async (url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.thinking?.type !== 'enabled' || body.reasoning_effort !== 'low') {
+      return {ok:false, status:400, json:async () => ({error:{message:'该模型始终思考，不支持关闭思考'}})};
+    }
+    return api({'0':'完整译文。'});
+  });
+  for (const model of ['glm-5.3', 'zai/GLM-5.3-Flash']) {
+    const out = await c.EduTransEngines.translateBatch({...engine, model}, ['Ordinary text.'], chinese);
+    assert.equal(out[0], '完整译文。');
+  }
+  assert.equal(requests.length, 2);
+  for (const body of requests) {
+    assert.equal(body.response_format.type, 'json_object');
+    assert.deepEqual(JSON.parse(body.messages[1].content), {'0':'Ordinary text.'});
+    assert.ok(body.max_tokens >= 4096);
+  }
 });
 test('cancellation removes queued work and aborts in-flight fetch without leaving occupied slots',async()=>{
  let seen=0;const c=load((url,opt)=>{seen++;return new Promise((resolve,reject)=>{opt.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';reject(e)},{once:true});});});

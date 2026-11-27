@@ -3,6 +3,8 @@
   'use strict';
 
   const MS_TOKEN = { t: '', exp: 0 };
+  const GLM_JSON_MODE = /(?:^|\/)glm-(?:4\.[567]|5(?:[.-]|$))/i;
+  const GLM_REQUIRED_THINKING = /(?:^|\/)glm-5\.3(?:[.-]|$)/i;
 
   async function translateBatch(engine, texts, ctx) {
     if (!engine) throw new Error('No translation engine selected');
@@ -28,7 +30,20 @@
     if (bad.length) {
       try {
         const repairCtx = Object.assign({}, ctx, { repairing: true, residualWords: [...new Set(residual)], qualityReasons: [...new Set(qualityReasons)] });
-        const repaired = await rawTranslate(engine, bad.map(i => texts[i]), repairCtx);
+        // Some providers merge a batch into one answer. Split only malformed
+        // responses, keeping network errors and single-item retries bounded.
+        async function repairBatch(items) {
+          try { return await rawTranslate(engine, items, repairCtx); }
+          catch (error) {
+            if (!error.malformed || items.length < 2) throw error;
+            const mid = Math.floor(items.length / 2);
+            const left = await repairBatch(items.slice(0, mid));
+            const right = await repairBatch(items.slice(mid));
+            captureModels(left); captureModels(right);
+            return [...left, ...right];
+          }
+        }
+        const repaired = await repairBatch(bad.map(i => texts[i]));
         captureModels(repaired);
         const failed = [], reasons = [];
         bad.forEach((index, i) => {
@@ -127,7 +142,7 @@
   // ---------- OpenAI-compatible, context aware ----------
   function buildSystemPrompt(engine, ctx) {
     const L = [];
-    const structured = /^glm-(?:4\.[567]|5(?:[.-]|$))/i.test(engine.model || '');
+    const structured = GLM_JSON_MODE.test(engine.model || '');
     L.push('You are a professional translation engine. Translate every value of the JSON ' + (structured ? 'object' : 'array') + ' given by the user into ' + ctx.targetLangName + '.');
     L.push('Rules:');
     L.push(structured ? '1. Output ONLY a JSON object with exactly the same numbered keys as the input. Each value is the complete translated string for that key. Never merge keys or omit a key. No extra keys or text.' : '1. Output ONLY a JSON array of translated strings, same length and order as the input. No extra text.');
@@ -169,20 +184,31 @@
   async function aiTranslate(engine, texts, ctx) {
     const base = String(engine.baseUrl || '').trim().replace(/\/+$/, '');
     if (!base) throw new Error('Custom AI engine: baseUrl is empty');
+    let endpoint;
+    try { endpoint = new URL(base); } catch (_) { throw new Error('翻译服务地址无效'); }
+    if (endpoint.username || endpoint.password || (endpoint.protocol !== 'https:' &&
+        !(endpoint.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname)))) {
+      throw new Error('翻译服务必须使用 HTTPS；本机服务可使用 HTTP');
+    }
     const url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
+    const structured = GLM_JSON_MODE.test(engine.model || '');
+    const needsThinking = GLM_REQUIRED_THINKING.test(engine.model || '');
     const body = {
       model: engine.model || '',
-      max_tokens: Math.min(8192, Math.max(1024,
+      max_tokens: Math.min(8192, Math.max(needsThinking ? 4096 : 1024,
         Math.round(JSON.stringify(texts).length * 3))),
       temperature: typeof engine.temperature === 'number' ? engine.temperature : 0.1,
       stream: false,
       messages: [
         { role: 'system', content: buildSystemPrompt(engine, ctx) },
-        { role: 'user', content: JSON.stringify(/^glm-(?:4\.[567]|5(?:[.-]|$))/i.test(engine.model || '') ? Object.fromEntries(texts.map((text, i) => [String(i), text])) : texts) }
+        { role: 'user', content: JSON.stringify(structured ? Object.fromEntries(texts.map((text, i) => [String(i), text])) : texts) }
       ]
     };
-    // GLM hybrid thinking is unnecessary for translation and can consume the output budget.
-    if (/^glm-(?:4\.[567]|5(?:[.-]|$))/i.test(engine.model || '')) { body.thinking = { type: 'disabled' }; body.response_format = { type: 'json_object' }; }
+    if (structured) {
+      body.response_format = { type: 'json_object' };
+      body.thinking = { type: needsThinking ? 'enabled' : 'disabled' };
+      if (needsThinking) body.reasoning_effort = 'low';
+    }
     let data;
     if (global.EduTransScheduler) {
       data = await global.EduTransScheduler.request(engine, body, ctx);
@@ -200,8 +226,10 @@
     const content = choice && choice.message ? (choice.message.content || '') : '';
     const parsed = parseAiList(content, texts.length);
     if (!parsed) {
-      throw new Error('AI result malformed/incomplete: expected ' +
+      const error = new Error('AI result malformed/incomplete: expected ' +
         texts.length + ' non-empty strings');
+      error.malformed = true;
+      throw error;
     }
     // Providers may map an old model alias to a newer model. Preserve actual provenance.
     const reported = typeof data.model === 'string' ? data.model.trim() : '';

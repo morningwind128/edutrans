@@ -1,29 +1,56 @@
 # EduTrans 隐私说明
 
-适用于 GitHub 公开发布的无令牌版本。更新日期：2026-10-05。
+发布者：Techwind  
+适用范围：本公开候选版  
+更新日期：2026-11-22
 
-## 开发者与本地数据
+## 本地处理和存储
 
-EduTrans 没有开发者运营的翻译服务器、账号体系、统计埋点、页面快照或云同步。开发者不会通过本扩展接收你的网页内容、API 令牌或生词记录。扩展为提供翻译功能，会在浏览器本机处理文本，并把设置、网站开关、术语表、生词本及你自行填写的 API 令牌保存在 `chrome.storage.local`。这不等同于加密保险库。公开源码和分发包不预置令牌。
+扩展在浏览器本机读取用户操作的网页文字，在页面显示译文；PDF 文件在本机解析。网站开关、语言与服务设置、用户输入的 API Key、术语表及生词本保存在 `chrome.storage.local`，不是加密保险库。扩展包不预置开发者的密钥。用户可以在设置中删除配置或卸载扩展；第三方服务器的数据需联系对应服务商处理。
 
-## 翻译文本与接收方
+## 发送给翻译服务的数据
 
-- **设备端引擎（初始默认）**：使用 Chrome 自带 Translator API。语言包由 Chrome 管理和下载；设备端翻译文本在本机处理。
-- **Google 或微软内置在线引擎**：你选择这些引擎时，待译文本会发送到对应服务提供商。
-- **自定义 AI 接口**：你配置并选择接口后，待译文本及其所需上下文会发送到该接口。这可能包括段落、选中/悬停/输入框文本、页面标题、配置的术语表和相邻译文上下文。页面摘要会发送选取的页面文本和标题。API 令牌用于向你配置的接口进行鉴权。你控制接收方地址和使用的模型；若地址属于第三方，文本由该第三方按其政策处理。
+选择 Chrome 设备端翻译时，翻译由 Chrome 本机能力处理，语言包可能由 Chrome 下载。选择 Google 或 Microsoft 在线服务时，相应文字发送至该服务。使用用户配置的 AI 服务时，所选的网页文字、选中文字、输入框文字或字幕，及完成翻译所需的目标语言、网页标题、术语表和相邻翻译上下文可能发送到所选的服务商；摘要功能还会发送待摘要文本及标题。用户的 API Key 用于向所配置服务鉴权。服务商可能收取费用，并依据其自己的政策处理请求。
 
-简单文本优先由已经就绪的本地模型处理；你使用云端服务时，本地翻译不可用或质量检查失败的文本会发送到该云端服务。多模型分流只使用你分配了角色且属于同一账户组的服务，可在设置中关闭。仅使用设备端引擎时，模型质量失败不会自动改用未经配置和选择的在线服务。
+开启某网站的自动翻译后，该网站新打开的页面可在后台预译少量段落；此时选用在线服务可能在用户切换到标签页之前发送文字。可在扩展弹窗关闭该网站的自动翻译。启用多模型分工时，同一账户组内的已配置服务可能处理不同段落，可在设置关闭。
 
-## 网页与视频功能
+## PDF 与字幕
 
-扩展读取网页中的可翻译文字，在页面插入译文；它不会上传整页快照或替你分享页面。使用在线翻译或摘要时，上述必要文本仍会发送到相应服务。YouTube 双语字幕功能会读取视频字幕资源并按所选引擎翻译字幕。
+手动选择的 PDF 在本机读取。用户选择页范围、在线翻译服务并点击开始后，选定页和阅读过程中预译的下一页的文字会发送给所选服务商；扩展不会作为翻译请求的一部分发送 PDF 文件本身或文件名。通过在线 PDF 预览进入时，扩展会向原 PDF 地址重新请求文件，可能使用该网站的浏览器登录凭证；文件留在本机解析。本地 PDF 预览需要用户在扩展详情中开启文件网址访问。输出译文在页面内存中，用户可手动打印或保存。
 
-## 本地过滤
+YouTube 字幕功能按用户操作请求字幕地址并发送字幕文本至所选翻译服务。Chrome 浏览器及各服务商可能根据各自政策处理网络请求。
 
-可选广告和内容过滤使用随包分发的声明式规则，来源为 EasyList China、EasyList 与 StevenBlack hosts。运行时不下载过滤规则，不把被过滤的网站列表发送给开发者；可在设置中关闭。
+## 权限与用途限制
 
-## 控制、删除与咨询
+扩展使用网页访问权限读取用户选择翻译的网页及支持用户指定的翻译服务，使用本地存储保存设置，使用右键菜单提供翻译入口。此候选版没有开发者运营的遥测或固定翻译服务器。Techwind 对本扩展收到或处理的信息的使用和传输将遵守 Chrome Web Store 用户数据政策和 Limited Use 要求；不会将这些信息用于个性化广告。
 
-你可以关闭网站自动翻译或多模型分流，改用设备端引擎，或在设置页移除接口和令牌。生词和术语数据可通过设置页管理。卸载公开版本扩展会移除其浏览器本地存储；第三方服务保存的数据需要依据相应服务的政策处理。预置了令牌的私用修改版还需自行删除其本机目录，此说明不把那类修改版当作无令牌公开包。
+建议不要通过公开问题提交 API Key、私人网页内容或含敏感信息的文档。发布时应在商店页面提供发布者的有效联系渠道，并将本说明发布到可公开访问的 HTTPS 地址。
 
-问题与隐私咨询可通过 [GitHub Issues](https://github.com/morningwind128/edutrans/issues) 联系发布者，请不要在公开问题中提交 API 令牌或私人网页内容。
+---
+
+# EduTrans Privacy Policy (English)
+
+Publisher: Techwind  
+Scope: Public Release (v0.4.8)  
+Updated: 2026-11-28  
+Contact: morningwind128@gmail.com
+
+## Local Processing and Storage
+
+EduTrans reads text from web pages that the user chooses to translate locally inside the browser and renders translations inline; PDF files are parsed locally on the user's device. Per-site toggles, language and service preferences, user-provided API keys, custom glossaries, and saved vocabulary items are stored exclusively in `chrome.storage.local` (which is not an encrypted vault). The extension package contains no pre-installed developer keys. Users can delete configurations in Settings or uninstall the extension at any time; data processed by third-party providers is governed by those providers' policies.
+
+## Data Sent to Translation Services
+
+When Chrome's built-in on-device translation is selected, translation runs locally inside Chrome (language packs may be downloaded by Chrome). When Google or Microsoft online services are selected, the text to translate is sent to that service. When a user-configured OpenAI-compatible HTTPS AI service is used, the selected web page text, selection, input text, or captions—along with the target language, page title, user glossary, and adjacent translation context needed for continuity—may be sent to the chosen provider; the page summary feature sends the page text and title to that provider. The user's API key is used solely to authenticate requests to the configured service.
+
+When auto-translation is enabled for a website, newly opened tabs on that site may prefetch translations for a limited number of paragraphs in the background; when an online engine is selected, text may be sent before switching to that tab. Auto-translation can be turned off per site in the extension popup. Multi-model collaboration routes different paragraphs across configured models within the same account group and can be disabled in Settings.
+
+## PDF and Subtitles
+
+Manually selected PDF files are read and parsed locally. Only after the user chooses a page range, selects an online translation service, and clicks Start is the extracted text from selected pages (and the next prefetched page during reading) sent to the chosen provider; the extension does not upload the PDF binary file or filename as part of translation requests. When entering dual-column view from an online PDF tab, the extension fetches the PDF from its original URL (which may use the browser's session cookies for that site) and parses it locally. Local file PDF preview requires the user to opt in via Chrome's "Allow access to file URLs" setting. Translated output remains in page memory until printed or saved by the user.
+
+The experimental YouTube subtitle feature requests caption tracks upon user action and sends caption text to the user's selected translation service.
+
+## Permissions and Limited Use Compliance
+
+EduTrans uses host permissions solely to read and translate pages chosen by the user, fetch user-opened online PDFs for local parsing, and connect to user-configured HTTPS translation endpoints; `storage` saves local settings, glossaries, and vocabulary; `contextMenus` provides right-click translation actions. This extension operates no developer-hosted telemetry, analytics, or backend relay servers. Techwind's use and transfer of information received from Chrome APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements; user data is never sold or used for personalized advertising or creditworthiness evaluation.

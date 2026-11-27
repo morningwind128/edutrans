@@ -76,8 +76,15 @@
 
   async function request(engine, body, ctx) {
     ctx = ctx || {}; const g = getGroup(engine, ctx);
-    const timeout = bound(engine.timeoutMs || ctx.timeoutMs, 20000, 100, 180000);
-    const deadline = Date.now() + bound(ctx.deadlineMs, Math.max(30000, timeout), 100, 180000);
+    const base = String(engine.baseUrl || '').trim().replace(/\/+$/, '');
+    let parsed;
+    try { parsed = new URL(base); } catch (_) { throw new Error('翻译服务地址无效'); }
+    if (parsed.username || parsed.password || (parsed.protocol !== 'https:' &&
+        !(parsed.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(parsed.hostname)))) {
+      throw new Error('翻译服务必须使用 HTTPS；本机服务可使用 HTTP');
+    }
+    const timeout = bound(engine.timeoutMs || ctx.timeoutMs, 30000, 100, 180000);
+    const deadline = Date.now() + bound(ctx.deadlineMs, Math.max(120000, timeout), 100, 180000);
     let last;
     for (let attempt = 0; attempt < 3; attempt++) {
       const release = await acquire(g, ctx, deadline); let selected, timer, externalAbort;
@@ -88,13 +95,12 @@
         externalAbort = () => controller.abort();
         ctx.signal?.addEventListener('abort', externalAbort, { once: true });
         if (ctx.signal?.aborted) throw cancelled();
-        const base = String(engine.baseUrl || '').trim().replace(/\/+$/, '');
         const url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
         const headers = { 'Content-Type': 'application/json' };
         if (selected.value) headers.Authorization = 'Bearer ' + selected.value;
         const expiry = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); const e = new Error('翻译请求超时，请重试'); e.timeout = true; reject(e); }, duration); });
         const data = await Promise.race([expiry, (async () => {
-          const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal });
+          const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal, redirect:'error' });
           if (!res.ok) {
             const e = new Error('AI HTTP ' + res.status); e.status = res.status;
             if (res.status === 429) e.delay = retryDelay(res, attempt);

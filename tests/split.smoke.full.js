@@ -52,9 +52,7 @@ require('../src/lib/i18n.js');
 require('../src/content/content.js');
 
 // Fixture: 8-sentence paragraph that used to translate as first-sentence-only.
-const fixture = {
-  source: 'These, it might seem, are good days for the Islamic Republic of Iran. After years of being diplomatically isolated, economically strangled, and militarily assaulted, the Iranian regime came face-to-face with its nightmare scenario\u2014a full-blown war with Israel and Washington\u2014and survived. The United States began bombing Iran on February 28 with the goal of destroying the country\u2019s nuclear program, its missile program, and even its government, only to fail spectacularly at each objective. In fact, Tehran may now be stronger than it was when the war began. It successfully seized the Strait of Hormuz and shuttered it, sending energy prices skyward. Its armed forces have proved capable of continuing to damage American military bases despite coming under heavy bombardment. U.S. support for the war, always weak, has fallen, and international anger at Washington has spiked. Little wonder, then, that many analysts think Tehran will stay the course over the coming year.'
-};
+const fixture = { source: 'The students met in the garden. They observed the plants carefully. Each group wrote notes about the weather. Their teacher asked them to compare the leaves. One group drew a chart. Another group measured the stems. They shared their findings in class. The project continued throughout spring.' };
 
 (async () => {
   const S = global.self.EduTransSplit;
@@ -84,12 +82,7 @@ const fixture = {
     '| length loss:', loss, '| joiner zh/en:',
     JSON.stringify(joinerZh), JSON.stringify(joinerEn));
 
-  const endings = [
-    'Republic of Iran.', 'and survived.', 'at each objective.',
-    'when the war began.', 'energy prices skyward.',
-    'under heavy bombardment.', 'at Washington has spiked.',
-    'over the coming year.'
-  ];
+  const endings = ['the garden.', 'carefully.', 'the weather.', 'the leaves.', 'a chart.', 'the stems.', 'in class.', 'throughout spring.'];
   const endingsOk = endings.every(function (e) {
     return chunks.join(' ').indexOf(e) >= 0;
   });

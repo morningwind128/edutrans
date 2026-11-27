@@ -34,14 +34,6 @@ chrome.commands.onCommand.addListener(function (command) {
   });
 });
 
-chrome.runtime.onInstalled.addListener(function () {
-  applyFilters();
-});
-
-chrome.runtime.onStartup.addListener(function () {
-  applyFilters();
-});
-
 const translationRuns = new Map();
 
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
@@ -67,10 +59,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     handleSummarize(msg).then(sendResponse).catch(function (e) {
       sendResponse({ ok: false, error: String((e && e.message) || e) });
     });
-    return true;
-  }
-  if (msg.type === 'APPLY_FILTERS') {
-    applyFilters().then(function () { sendResponse({ ok: true }); });
     return true;
   }
 });
@@ -165,25 +153,13 @@ async function handleSummarize(msg) {
   return { ok: true, summary: content };
 }
 
-async function applyFilters() {
-  const settings = await EduTransCommon.getSettings();
-  const enable = [];
-  const disable = [];
-  const f = settings.filters || {};
-  if (f.ads) enable.push('ads'); else disable.push('ads');
-  if (f.adult) enable.push('adult'); else disable.push('adult');
-  try {
-    await chrome.declarativeNetRequest.updateEnabledRulesets({
-      enableRulesetIds: enable,
-      disableRulesetIds: disable
-    });
-  } catch (e) {
-    console.warn('EduTrans applyFilters:', e);
-  }
-}
-
 async function handleFetchJson(msg) {
-  const res = await fetch(msg.url, { credentials: 'omit' });
+  const url = new URL(msg.url);
+  if (url.protocol !== 'https:' || url.username || url.password ||
+      !['www.youtube.com','youtube.com'].includes(url.hostname) || url.pathname !== '/api/timedtext') {
+    throw new Error('不支持的字幕地址');
+  }
+  const res = await fetch(url.href, { credentials: 'omit', redirect: 'error' });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return { ok: true, json: await res.json() };
 }

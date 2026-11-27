@@ -35,8 +35,7 @@
     blacklist: [],
     terms: [],
     vocab: [],
-    sitePrefs: {},
-    filters: { ads: true, adult: true }
+    sitePrefs: {}
   };
 
   function deepMerge(base, patch) {
@@ -60,9 +59,6 @@
     }
     if (!s.engines.device) {
       s.engines.device = JSON.parse(JSON.stringify(DEFAULT_SETTINGS.engines.device));
-    }
-    if (!s.filters || typeof s.filters !== 'object') {
-      s.filters = { ads: true, adult: true };
     }
     // AI-first: once a custom AI engine exists, prefer it as default
     if (!s.defaultEngineExplicit &&

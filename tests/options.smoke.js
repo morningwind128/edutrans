@@ -131,27 +131,14 @@ require('../src/options/options.js');
   await new Promise(function (r) { setTimeout(r, 100); });
 
   const s = store.settings || {};
-  const ok1 = !!(s.engines && s.engines.glm1);
-  const ok2 = s.defaultEngineId === 'glm1';
-  const ok3 = els['cfg-status'].textContent.indexOf('GLM') >= 0;
-
+  const blocked = !(s.engines && s.engines.glm1) && !global.__hashChange;
   els['opt-blacklist'].value = 'example.com\nfoo.org';
   (els['opt-blacklist'].listeners['input'] || [])[0]();
-  await new Promise(function (r) { setTimeout(r, 800); });
+  await new Promise(r => setTimeout(r, 800));
   const bl = (store.settings && store.settings.blacklist) || [];
-  const ok4 = bl.indexOf('example.com') >= 0 && bl.indexOf('foo.org') >= 0;
-
-  els['opt-ads'].checked = false;
-  (els['opt-ads'].listeners['change'] || [])[0]();
-  await new Promise(function (r) { setTimeout(r, 100); });
-  const ok5 = store.settings.filters.ads === false;
-
-  console.log('autocfg engines:', ok1, '| default:', ok2,
-    '| status text:', ok3);
-  console.log('autosave blacklist:', ok4, JSON.stringify(bl));
-  console.log('filters autosave + DNR:', ok5,
-    '| setCalls:', JSON.stringify(setCalls));
-  const pass = ok1 && ok2 && ok3 && ok4 && ok5;
+  const saved = bl.includes('example.com') && bl.includes('foo.org');
+  console.log('untrusted configuration link ignored:', blocked, '| blacklist saved:', saved);
+  const pass = blocked && saved;
   console.log(pass ? 'OPTIONS SMOKE PASS' : 'OPTIONS SMOKE FAIL');
   process.exit(pass ? 0 : 1);
 })().catch(function (e) {

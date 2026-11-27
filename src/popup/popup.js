@@ -5,6 +5,7 @@
   let settings = null;
   let activeTab = null;
   let host = '';
+  let pdfComparePath = null;
 
   const $ = function (id) { return document.getElementById(id); };
 
@@ -92,6 +93,10 @@
     setTimeout(refreshToggle, 200);
   });
 
+  $('btn-pdf').addEventListener('click', function () {
+    chrome.tabs.create({url: chrome.runtime.getURL(pdfComparePath || 'src/pdf/pdf.html')});
+  });
+
   $('btn-summary').addEventListener('click', function () {
     if (!activeTab || !activeTab.id) return;
     chrome.tabs.sendMessage(activeTab.id, { type: 'SHOW_SUMMARY' })
@@ -129,6 +134,14 @@
     settings = await EduTransCommon.getSettings();
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     activeTab = tabs[0] || null;
+    const pdf = EduTransPdfPreview.identify(activeTab?.url);
+    if (pdf && Number.isInteger(activeTab.id)) {
+      $('toggle').disabled = true;
+      $('toggle').textContent = '当前标签页为 PDF';
+      $('btn-summary').disabled = true;
+      $('btn-pdf').textContent = '打开 PDF 双栏对照';
+      pdfComparePath = 'src/pdf/pdf.html?previewTab=' + activeTab.id;
+    }
     if (activeTab && activeTab.url && activeTab.url.indexOf('http') === 0) {
       host = new URL(activeTab.url).hostname;
     }
@@ -143,6 +156,6 @@
     }
     $('mode').value = settings.mode || 'bilingual';
     $('site-auto').checked = !!pref.enabled;
-    refreshToggle();
+    if (!pdf) refreshToggle();
   })();
 })();

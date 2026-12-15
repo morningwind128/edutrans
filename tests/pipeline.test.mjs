@@ -240,3 +240,84 @@ test('reported news keeps its attribution and explicit season instead of using a
  const out=await c.EduTransEngines.translateBatch(engine,[source],chinese);
  assert.equal(calls,2);assert.match(out[0],/冬/);
 });
+
+test('file extensions, camelCase brands like gitHub, bare domains and technical identifiers are not rejected as leakage',()=>{
+ const q=load(null,['quality']).EduTransQuality;
+ // Exact screenshot scenario: .psd and .ai + Adobe's
+ const screenshotSrc='"Illegal" UI elements? Fine. If a court decides the layout or graphics are too similar to Adobe\'s proprietary interface, the free software community will simply change the skin. The core engine, the underlying tools, and most importantly, the native file compatibility (like .psd or .ai) will still remain intact.';
+ const screenshotZh='“非法”UI 元素？没关系。如果法院裁定布局或图形与 Adobe 的专有界面过于相似，自由软件社区只需更换皮肤即可。核心引擎、底层工具，以及最重要的原生文件兼容性（如 .psd 或 .ai）仍将完好无损。';
+ assert.equal(q.inspect(screenshotSrc,screenshotZh,chinese).ok,true);
+ assert.equal(q.inspect('Export to psd or svg format.','导出为 psd 或 svg 格式。',chinese).ok,true);
+ // User-reported gitHub / GitHub / github / URL-stripped brand
+ assert.equal(q.inspect('Push your code to gitHub and github.com/acme/demo.','将代码推送到 gitHub 和 github.com/acme/demo。',chinese).ok,true);
+ assert.equal(q.inspect('See https://github.com/acme/demo for details.','详情请查看 gitHub 仓库 https://github.com/acme/demo。',chinese).ok,true);
+ assert.equal(q.inspect('Built with three.js, next.js, iPhone and macOS using --dry-run and max_tokens in .env.','使用 three.js、next.js、iPhone 和 macOS 构建，并在 .env 中配合 --dry-run 与 max_tokens 运行。',chinese).ok,true);
+ // Ordinary words must still be caught
+ assert.equal(q.inspect('Adobe\'s proprietary interface failed.','Adobe 的 proprietary 界面失败了。',chinese).ok,false);
+ assert.equal(q.inspect('Choose good/bad options carefully.','请仔细选择 good/bad 选项。',chinese).ok,false);
+ assert.equal(q.inspect('Raw data is less useful.','raw 数据 less 有用。',chinese).ok,false);
+});
+
+test('gateway probe-backoff sends a single probe after 429 cooldown before resuming queued work and records local telemetry',async()=>{
+ const store={};
+ const loadWithStorage=(fetcher)=>{
+  const chromeMock={storage:{local:{
+   get:async k=>({[k]:store[k]}),
+   set:async obj=>Object.assign(store,obj),
+   remove:async k=>{delete store[k];}
+  }}};
+  const c=vm.createContext({console,URL,Map,Set,AbortController,setTimeout,clearTimeout,fetch:fetcher,chrome:chromeMock});
+  for(const name of ['quality','scheduler','engines','router'])vm.runInContext(fs.readFileSync(new URL('../src/lib/'+name+'.js',import.meta.url),'utf8'),c);
+  return c;
+ };
+ let call=0,active=0,peakDuringProbe=0,sawProbeWindow=false;
+ const c=loadWithStorage(async()=>{
+  call++;active++;
+  if(call===1){
+   active--;
+   return {ok:false,status:429,headers:{get:h=>h.toLowerCase()==='retry-after'?'0':h.toLowerCase()==='x-ratelimit-remaining-requests'?'0':null},json:async()=>({error:{message:'rate limited for synthetic-key-one'}})};
+  }
+  if(call===2){
+   sawProbeWindow=true;
+   peakDuringProbe=Math.max(peakDuringProbe,active);
+   await delay(40);
+   active--;
+   return {ok:false,status:429,headers:{get:h=>h.toLowerCase()==='retry-after'?'0':null},json:async()=>({error:{message:'still throttled'}})};
+  }
+  if(call===3){
+   peakDuringProbe=Math.max(peakDuringProbe,active);
+   await delay(30);
+   active--;
+   return api(['探测成功。']);
+  }
+  await delay(10);active--;
+  return api(['恢复正常。']);
+ });
+ const req1=c.EduTransScheduler.request(engine,{model:'fast'},{...chinese,accountConcurrency:3,staggerMs:0});
+ await delay(15);
+ const req2=c.EduTransScheduler.request(engine,{model:'fast'},{...chinese,accountConcurrency:3,staggerMs:0});
+ const req3=c.EduTransScheduler.request(engine,{model:'fast'},{...chinese,accountConcurrency:3,staggerMs:0});
+ await Promise.all([req1,req2,req3]);
+ assert.equal(sawProbeWindow,true);
+ assert.equal(peakDuringProbe,1);
+ const tel=c.EduTransScheduler.telemetry();
+ const gw=tel.gateways['mock.invalid'];
+ assert.equal(gw.rateLimitCount,2);
+ assert.equal(gw.probeCount,2);
+ assert.equal(gw.probeFailCount,1);
+ assert.equal(gw.probeSuccessCount,1);
+ assert.equal(gw.state,'normal');
+ assert.equal(gw.lastRateLimitHeaders['x-ratelimit-remaining-requests'],'0');
+ assert.ok(tel.events.some(e=>e.type==='rate_limit'));
+ assert.ok(tel.events.some(e=>e.type==='probe_429'));
+ assert.ok(tel.events.some(e=>e.type==='probe_ok'));
+ // Persisted locally without leaking key
+ assert.ok(store.gatewayTelemetry);
+ assert.equal(JSON.stringify(store.gatewayTelemetry).includes('synthetic-key-one'),false);
+ const probeResult=await c.EduTransScheduler.probe(engine,chinese);
+ assert.equal(probeResult.ok,true);
+ assert.equal(probeResult.gateway,'mock.invalid');
+ await c.EduTransScheduler.clearTelemetry();
+ assert.equal(c.EduTransScheduler.telemetry().events.length,0);
+ assert.equal(store.gatewayTelemetry,undefined);
+});

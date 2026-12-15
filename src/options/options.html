@@ -82,18 +82,35 @@
     <h2>翻译质量与速度</h2>
     <div class="field">
       <label class="inline"><input type="checkbox" id="opt-pipeline"> 本地与多模型协作</label>
-      <small>简单短文本优先本地；复杂正文使用指定模型；普通英文词漏译会单句重译。专有名称、缩写、网址和术语表保留形式除外。</small>
+      <small>简单短文本优先本地；复杂正文使用指定模型；普通英文词漏译会单句重译。专有名称、品牌/驼峰词、文件扩展名、缩写、网址和术语表保留形式除外。</small>
     </div>
     <div class="field">
       <label for="opt-concurrency">同一账户最多同时请求数</label>
       <input id="opt-concurrency" type="number" min="1" max="32" value="2">
-      <small>这是本机上限，不代表套餐保证值；所有标签、模型与 Key 共用上限，限流时会降低并发。</small>
+      <small>这是本机上限，不代表套餐保证值；所有标签、模型与 Key 共用上限，限流时自动退避并单请求探测恢复。</small>
     </div>
     <div class="field">
       <label for="opt-local-threshold">简单文本本地优先长度</label>
       <input id="opt-local-threshold" type="number" min="40" max="400" value="220">
     </div>
     <small class="autosave-hint">更改会自动保存。Coding Plan 使用你已获准的接入服务；普通 API 与套餐的计费通路分别配置。</small>
+    <div id="gateway-telemetry" class="telemetry-box">
+      <h3>网关探测与限流记录（仅存本机）</h3>
+      <p class="hint">记录各网关实际触发的 429 限流、退避冷却、探测恢复及响应头限额，不含密钥或网页原文。</p>
+      <div class="btns">
+        <button type="button" id="gw-refresh">刷新状态</button>
+        <button type="button" id="gw-probe">探测当前默认网关</button>
+        <button type="button" id="gw-export">导出 JSON</button>
+        <button type="button" id="gw-clear" class="danger">清空记录</button>
+      </div>
+      <div id="gw-probe-out" class="hint"></div>
+      <table id="gw-table">
+        <thead>
+          <tr><th>网关</th><th>状态</th><th>请求 / 429</th><th>有效并发 / 间隔</th><th>探测（成功/失败）</th><th>最近限流</th></tr>
+        </thead>
+        <tbody id="gw-body"></tbody>
+      </table>
+    </div>
   </section>
 
   <section id="sec-basic">

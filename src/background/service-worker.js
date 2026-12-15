@@ -61,6 +61,26 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     });
     return true;
   }
+  if (msg.type === 'GET_GATEWAY_TELEMETRY') {
+    handleGetTelemetry().then(sendResponse).catch(function (e) {
+      sendResponse({ ok: false, error: String((e && e.message) || e) });
+    });
+    return true;
+  }
+  if (msg.type === 'CLEAR_GATEWAY_TELEMETRY') {
+    EduTransScheduler.clearTelemetry().then(function (telemetry) {
+      sendResponse({ ok: true, telemetry: telemetry });
+    }).catch(function (e) {
+      sendResponse({ ok: false, error: String((e && e.message) || e) });
+    });
+    return true;
+  }
+  if (msg.type === 'PROBE_GATEWAY') {
+    handleProbe(msg.engine).then(sendResponse).catch(function (e) {
+      sendResponse({ ok: false, error: String((e && e.message) || e) });
+    });
+    return true;
+  }
 });
 
 async function translateWithFallback(settings, engineId, texts, ctx) {
@@ -106,6 +126,30 @@ async function handleTest(engine) {
   };
   const texts = await EduTransEngines.translateBatch(engine, ['Hello, world!'], ctx);
   return { ok: true, texts: texts };
+}
+
+async function handleGetTelemetry() {
+  const live = EduTransScheduler.telemetry();
+  try {
+    const stored = await chrome.storage.local.get('gatewayTelemetry');
+    const saved = stored && stored.gatewayTelemetry;
+    if (saved && saved.gateways && !Object.keys(live.gateways || {}).length) {
+      return { ok: true, telemetry: saved };
+    }
+  } catch (_) {}
+  return { ok: true, telemetry: live };
+}
+
+async function handleProbe(engine) {
+  const settings = await EduTransCommon.getSettings();
+  const target = engine || pickAiEngine(settings);
+  if (!target || target.type !== 'openai') throw new Error('NO_AI_ENGINE');
+  const ctx = {
+    accountConcurrency: (settings.translationPipeline || {}).accountConcurrency || 2,
+    staggerMs: (settings.translationPipeline || {}).staggerMs
+  };
+  const probe = await EduTransScheduler.probe(target, ctx);
+  return { ok: probe.ok, probe: probe, telemetry: EduTransScheduler.telemetry() };
 }
 
 function pickAiEngine(settings) {

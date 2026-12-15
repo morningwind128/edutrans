@@ -322,12 +322,134 @@
     bindFiltersAutoSave();
     $('vocab-export').addEventListener('click', exportVocab);
     $('vocab-clear').addEventListener('click', clearVocab);
+    bindGatewayTelemetry();
+    refreshTelemetry();
     if (location.hash === '#vocab') {
       document.getElementById('sec-vocab').scrollIntoView();
     }
   }
 
   document.addEventListener('DOMContentLoaded', init);
+
+  let latestTelemetry = null;
+
+  function stateChip(state, cooldownRemainingMs) {
+    if (state === 'cooldown' || cooldownRemainingMs > 0) {
+      const secs = Math.ceil((cooldownRemainingMs || 0) / 1000);
+      return tagChip('退避冷却' + (secs ? ' ' + secs + 's' : ''), 'chip-err');
+    }
+    if (state === 'probing') return tagChip('单请求探测中', 'chip-warn');
+    return tagChip('正常', 'chip-ok');
+  }
+
+  function renderTelemetry(data) {
+    latestTelemetry = data || { gateways: {}, events: [] };
+    const tb = $('gw-body');
+    if (!tb) return;
+    tb.textContent = '';
+    const gateways = latestTelemetry.gateways || {};
+    const names = Object.keys(gateways);
+    if (!names.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.textContent = '尚无本机网关请求或限流记录。';
+      tr.appendChild(td);
+      tb.appendChild(tr);
+      return;
+    }
+    names.forEach(function (name) {
+      const g = gateways[name] || {};
+      const tr = document.createElement('tr');
+      const tdName = document.createElement('td');
+      tdName.textContent = g.account || name;
+      tr.appendChild(tdName);
+
+      const tdState = document.createElement('td');
+      tdState.appendChild(stateChip(g.state, g.cooldownRemainingMs));
+      tr.appendChild(tdState);
+
+      const tdCounts = document.createElement('td');
+      tdCounts.textContent = (g.totalRequests || 0) + ' / ' + (g.rateLimitCount || 0) +
+        (g.recentMinuteRequests ? ' (1分钟:' + g.recentMinuteRequests + ', 429:' + (g.recentMinuteRateLimits || 0) + ')' : '');
+      tr.appendChild(tdCounts);
+
+      const tdPace = document.createElement('td');
+      tdPace.textContent = (g.effectiveConcurrency || 1) + '/' + (g.configuredCeiling || 2) +
+        ' · ' + (g.requestSpacingMs || 0) + 'ms';
+      tr.appendChild(tdPace);
+
+      const tdProbe = document.createElement('td');
+      tdProbe.textContent = (g.probeSuccessCount || 0) + ' / ' + (g.probeFailCount || 0);
+      tr.appendChild(tdProbe);
+
+      const tdLast = document.createElement('td');
+      if (g.lastRateLimitAt) {
+        const hdr = g.lastRetryAfterMs ? (' · Retry-After ' + Math.round(g.lastRetryAfterMs / 1000) + 's') : '';
+        tdLast.textContent = new Date(g.lastRateLimitAt).toLocaleString() +
+          ' (并发' + (g.lastRateLimitConcurrency || 1) + hdr + ')';
+      } else {
+        tdLast.textContent = '无';
+      }
+      tr.appendChild(tdLast);
+      tb.appendChild(tr);
+    });
+  }
+
+  async function refreshTelemetry() {
+    const resp = await chrome.runtime.sendMessage({ type: 'GET_GATEWAY_TELEMETRY' }).catch(function () { return null; });
+    if (resp && resp.ok && resp.telemetry) {
+      renderTelemetry(resp.telemetry);
+      return;
+    }
+    try {
+      const stored = await chrome.storage.local.get('gatewayTelemetry');
+      renderTelemetry(stored && stored.gatewayTelemetry);
+    } catch (_) {
+      renderTelemetry(null);
+    }
+  }
+
+  async function probeDefaultGateway() {
+    const out = $('gw-probe-out');
+    if (out) out.textContent = '正在向当前默认 AI 网关发送单请求探测…';
+    const resp = await chrome.runtime.sendMessage({ type: 'PROBE_GATEWAY' }).catch(function (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    });
+    if (resp && resp.telemetry) renderTelemetry(resp.telemetry);
+    if (!out) return;
+    if (resp && resp.ok && resp.probe) {
+      out.textContent = '探测成功：' + resp.probe.gateway + ' · ' + resp.probe.latencyMs + 'ms' +
+        ' · 有效并发 ' + resp.probe.effectiveConcurrency + ' · 间隔 ' + resp.probe.requestSpacingMs + 'ms';
+    } else if (resp && resp.probe) {
+      out.textContent = '探测受限/失败：' + resp.probe.gateway + ' (HTTP ' + (resp.probe.status || 0) + ') ' + (resp.probe.error || '');
+    } else {
+      out.textContent = '探测失败：' + ((resp && resp.error) || '请先配置自定义 AI 服务');
+    }
+  }
+
+  function exportTelemetry() {
+    const blob = new Blob([JSON.stringify(latestTelemetry || { gateways: {}, events: [] }, null, 2)], {
+      type: 'application/json'
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'edutrans-gateway-rate-limits.json';
+    a.click();
+  }
+
+  async function clearTelemetry() {
+    const resp = await chrome.runtime.sendMessage({ type: 'CLEAR_GATEWAY_TELEMETRY' }).catch(function () { return null; });
+    renderTelemetry(resp && resp.telemetry ? resp.telemetry : null);
+    flash('已清空网关限流记录');
+  }
+
+  function bindGatewayTelemetry() {
+    if ($('gw-refresh')) $('gw-refresh').addEventListener('click', refreshTelemetry);
+    if ($('gw-probe')) $('gw-probe').addEventListener('click', probeDefaultGateway);
+    if ($('gw-export')) $('gw-export').addEventListener('click', exportTelemetry);
+    if ($('gw-clear')) $('gw-clear').addEventListener('click', clearTelemetry);
+  }
 
   async function savePipeline() {
     const clamp = (value, fallback, min, max) => Math.max(min, Math.min(max, Math.floor(Number(value) || fallback)));

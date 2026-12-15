@@ -12,10 +12,74 @@
     'spectacularly successfully importantly basically actually particularly effectively significantly ' +
     'failed fails failure success continue continues continuing translation translate').split(/\s+/));
 
+  // Unambiguous technical/brand/format/protocol tokens that must never collide with ordinary English words.
+  const TECHNICAL_PRESERVE = new Set((
+    // File formats & media/dev extensions (without leading dot)
+    'psd pdf svg png jpg jpeg gif webp avif bmp ico tif tiff heic heif ' +
+    'mp3 mp4 wav flac aac ogg mkv mov avi webm m3u8 ' +
+    'json jsonl yaml yml toml xml csv tsv html htm xhtml css scss sass wasm wasi ' +
+    'docx xlsx pptx epub mobi rtf gzip bzip zstd dmg pkg apk ipa deb rpm exe msi dll dylib ' +
+    'xcf indd cdr dwg dxf gltf glb fbx stl ttf otf woff woff2 ' +
+    // Protocols, standards & unambiguous tech acronyms
+    'http https ftp sftp ssh tls ssl tcp udp dns cdn vpn nat bgp ' +
+    'smtp imap ldap saml oauth oidc jwt cors csrf xss sql nosql graphql grpc rpc ' +
+    'api apis sdk sdks cli clis gui tui ide ides lsp mcp ' +
+    'llm llms vlm rag sft rlhf lora qlora gguf onnx cuda rocm triton mlx ' +
+    'cpu cpus gpu gpus tpu tpus npu npus fpga asic ram vram rom ssd nvme hdd ' +
+    'usb hdmi pcie sata bios uefi wifi nfc gps ble iot mqtt rtsp webrtc hls ' +
+    'drm hdr sdr oled amoled lcd dpi ppi fps rgb rgba hsl hsv cmyk yuv srgb ' +
+    'utf ascii ansi posix regex cron semver uuid ulid sha hmac aes rsa ecdsa ' +
+    'dom cssom xhr sse jsonrpc openapi swagger saas paas iaas cicd devops mlops sre sla slo ' +
+    'kpi okr roi seo crm erp cms lms pdfjs mv3 ' +
+    // Unambiguous platforms, tools, languages, frameworks & brands
+    'github gitlab gitee bitbucket sourceforge stackoverflow npmjs pypi homebrew ' +
+    'docker podman kubernetes kubectl helm terraform ansible nginx caddy haproxy envoy traefik ' +
+    'postgres postgresql mysql mariadb sqlite mongodb redis valkey memcached kafka rabbitmq clickhouse duckdb elasticsearch opensearch ' +
+    'supabase firebase vercel netlify cloudflare heroku aws gcp azure aliyun tencent huawei bytedance ' +
+    'openai chatgpt anthropic claude deepseek qwen kimi moonshot zhipu glm minimax doubao seedream seedance gemini ' +
+    'ollama vllm sglang llamacpp huggingface diffusers comfyui midjourney langchain langgraph llamaindex ' +
+    'pytorch tensorflow jax keras numpy scipy pandas matplotlib sklearn jupyter conda miniconda mamba venv pyenv ' +
+    'pip pipx poetry pdm ruff mypy pytest npm npx pnpm yarn bun deno nodejs nvm fnm ' +
+    'typescript javascript ecmascript reactjs nextjs nuxt vuejs svelte sveltekit solidjs preact astro remix ' +
+    'vite vitest webpack rollup esbuild swc babel eslint prettier tailwind tailwindcss shadcn radix ' +
+    'prisma drizzle sequelize typeorm trpc zod axios fastify koa nestjs hono django fastapi pydantic uvicorn gunicorn celery ' +
+    'golang rustup cargo rustc clippy llvm clang gcc cmake meson bazel gradle maven jvm jdk jre ' +
+    'kotlin scala clojure elixir erlang haskell ocaml zig lua perl php composer laravel symfony ruby rails bundler ' +
+    'bash zsh tmux vim neovim nvim emacs vscode vscodium xcode intellij pycharm webstorm goland clion datagrip ' +
+    'android ios ipados macos watchos tvos visionos linux ubuntu debian fedora centos rhel alpine nixos archlinux gentoo freebsd openbsd wsl cygwin msys ' +
+    'chrome chromium firefox webkit electron tauri capacitor cordova flutter reactnative swiftui uikit jetpack ' +
+    'ffmpeg ffprobe imagemagick graphviz mermaid pandoc latex xelatex pdflatex lualatex bibtex typst markdown mdx obsidian ' +
+    'figma adobe photoshop illustrator indesign lightroom acrobat autocad blender gimp inkscape krita davinci obs vlc ' +
+    'spotify youtube youtu bilibili tiktok douyin wechat weixin weibo zhihu xiaohongshu feishu dingtalk ' +
+    'telegram whatsapp reddit quora substack patreon kickstarter shopify paypal alipay airbnb uber tesla spacex ' +
+    'nvidia amd intel qualcomm tsmc asml riscv aarch ' +
+    'google microsoft amazon facebook instagram linkedin twitter ebay netflix disney sony nintendo playstation xbox ' +
+    'arxiv biorxiv medrxiv pubmed doi orcid ieee acm neurips icml iclr cvpr acl emnlp aaai ijcai siggraph ' +
+    'ietf rfc apache gpl lgpl agpl bsd mpl edutrans ' +
+    'git svn mercurial curl wget ripgrep fzf htop btop lsof netstat tcpdump wireshark nmap openssl gpg pgp rsync scp chmod chown systemctl journalctl launchctl crontab grep awk sed xargs sudo whoami dotenv'
+  ).split(/\s+/));
+
+  const FILE_EXTS =
+    'js|ts|mjs|cjs|jsx|tsx|py|rs|go|rb|php|java|kt|swift|cpp|hpp|cs|sh|zsh|bash|' +
+    'json|jsonl|yaml|yml|toml|xml|html|htm|css|scss|sass|less|md|mdx|txt|csv|tsv|' +
+    'pdf|doc|docx|xls|xlsx|ppt|pptx|psd|ai|eps|svg|png|jpg|jpeg|gif|webp|avif|bmp|ico|tif|tiff|heic|' +
+    'mp3|mp4|wav|flac|mov|mkv|avi|webm|zip|tar|gz|bz2|xz|rar|7z|dmg|pkg|exe|msi|apk|ipa|deb|rpm|iso|bin|dll|so|dylib|wasm|' +
+    'sql|db|sqlite|log|env|ini|cfg|conf|lock|bak|tmp|vue|svelte|astro|tex|bib|epub|mobi|' +
+    'fig|sketch|xd|blend|obj|fbx|stl|glb|gltf|dwg|dxf|xcf|indd|cdr|kra|afphoto|afdesign|ttf|otf|woff|woff2';
+  const BARE_DOMAIN_RE = /(?<![A-Za-z0-9@._-])(?:[A-Za-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|co|cn|uk|eu|jp|de|fr|ca|au|me|tv|cc|gg|xyz|info|biz|tech|cloud|page|site|online|store|news|wiki|local)(?::\d{1,5})?(?:\/[^\s<>"'）)\]}，。；：、！？]*)?(?![A-Za-z0-9_-])/gi;
+  const FILENAME_RE = new RegExp('(?<![A-Za-z0-9._-])[A-Za-z0-9_-]+\\.(?:' + FILE_EXTS + ')(?![A-Za-z0-9_-])', 'gi');
+
   function cleanProtected(text) {
     return String(text || '').normalize('NFC')
       .replace(/`[^`]*`/g, ' ')
-      .replace(/https?:\/\/[^\s<>"'）)]+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, ' ')
+      .replace(/\b(?:https?|ftp|chrome|file):\/\/[^\s<>"'）)\]}，。；：、！？]+|\bmailto:[^\s<>"'）)\]}，。；：、！？]+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/gi, ' ')
+      .replace(BARE_DOMAIN_RE, ' ')
+      .replace(/(?<![A-Za-z0-9])(?:\.\.?|~)?(?:\/[A-Za-z0-9_.-]+){2,}/g, ' ')
+      .replace(FILENAME_RE, ' ')
+      .replace(/(?<![A-Za-z0-9])\.[A-Za-z][A-Za-z0-9_-]{1,15}(?![A-Za-z0-9_-])/g, ' ')
+      .replace(/(?<![A-Za-z0-9])--[A-Za-z][A-Za-z0-9_-]*/g, ' ')
+      .replace(/(?<![A-Za-z0-9._-])@[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?/g, ' ')
+      .replace(/\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g, ' ')
       .replace(/\b[A-Za-z][A-Za-z0-9_.+-]*\d[A-Za-z0-9_.+-]*\b/g, ' ');
   }
 
@@ -25,10 +89,15 @@
 
   function sourceWords(source) {
     const words = new Map();
-    for (const word of latinWords(cleanProtected(source))) {
-      const key = word.toLowerCase();
+    const record = w => {
+      const key = w.toLowerCase();
       if (!words.has(key)) words.set(key, []);
-      words.get(key).push(word);
+      words.get(key).push(w);
+    };
+    for (const word of latinWords(cleanProtected(source))) {
+      record(word);
+      const base = word.replace(/['’]s$/i, '');
+      if (base && base !== word) record(base);
     }
     return words;
   }
@@ -37,7 +106,9 @@
     const key = word.toLowerCase();
     if (COMMON.has(key)) return true;
     if (/^\p{Lu}{2,}$/u.test(word)) return false;
-    if (variants && variants.some(v => /\p{Ll}\p{Lu}/u.test(v))) return false;
+    if (/\p{Ll}\p{Lu}/u.test(word)) return false;
+    if (TECHNICAL_PRESERVE.has(key)) return false;
+    if (variants && variants.some(v => /\p{Ll}\p{Lu}/u.test(v) || /^\p{Lu}{2,}$/u.test(v))) return false;
     return variants ? variants.some(v => /^\p{Ll}/u.test(v)) : /^\p{Ll}/u.test(word);
   }
 

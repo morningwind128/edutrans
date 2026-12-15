@@ -327,3 +327,32 @@ code {
 .field select {
   min-width: 0;
 }
+.telemetry-box {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.telemetry-box h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.chip-warn {
+  background: #fef3c7;
+  color: #b45309;
+  font-weight: 600;
+}
+.chip-err {
+  background: #fee2e2;
+  color: #b91c1c;
+  font-weight: 600;
+}
+@media (prefers-color-scheme: dark) {
+  .chip-warn {
+    background: #3b2f13;
+    color: #fcd34d;
+  }
+  .chip-err {
+    background: #3f181c;
+    color: #fca5a5;
+  }
+}
